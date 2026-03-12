@@ -72,7 +72,11 @@ def compute_residual_loss(
     # solve least squares for each sample
     # torch.linalg.lstsq expects A:(m,n), B:(m,k) -> X:(n,k)
     # here k=B, so transpose
-    sol = torch.linalg.lstsq(W_soc, R.T).solution  # (6,B)
+    # old : sol = torch.linalg.lstsq(W_soc, R.T).solution  # (6,B)
+
+    # 使用伪逆求最小二乘解，支持反向传播
+    # sol: (6, B)
+    sol = torch.linalg.pinv(W_soc) @ R.T
     s_opt = sol.T  # (B,6)
 
     s_soc = subgraph_feat[:, social_idx, :]  # (B,6)

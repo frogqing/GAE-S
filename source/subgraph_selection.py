@@ -13,6 +13,7 @@ import torch
 class SelectionResult:
     social_subgraph_idx: int
     aucs: List[float]
+    flip: bool  # whether to flip logits for the selected subgraph (AUC < 0.5)
 
 
 @torch.no_grad()
@@ -67,14 +68,23 @@ def select_social_subgraph(
         auc = float(roc_auc_score(y_va, prob))
         aucs.append(auc)
 
-    # select
+    # select subgraph whose AUC deviates most from 0.5
     dev = [abs(a - 0.5) for a in aucs]
     best_idx = int(np.argmax(dev))
+    best_auc = aucs[best_idx]
+    flip = best_auc < 0.5
 
     if artifact_path is not None:
         p = Path(artifact_path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"aucs": aucs, "selected": best_idx}, ensure_ascii=False, indent=2), encoding="utf-8")
+        p.write_text(
+            json.dumps(
+                {"aucs": aucs, "selected": best_idx, "flip": flip},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
 
-    return SelectionResult(social_subgraph_idx=best_idx, aucs=aucs)
+    return SelectionResult(social_subgraph_idx=best_idx, aucs=aucs, flip=flip)
 

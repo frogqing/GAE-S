@@ -58,25 +58,29 @@ def main() -> None:
     if args.stage in {"pretrain", "all"}:
         trainer.pretrain(dataset, split.train_idx, split.val_idx)
 
-    if args.stage in {"finetune", "all"}:
-        if args.social_idx >= 0:
-            social_idx = int(args.social_idx)
-            logger.info(f"Using fixed social_idx={social_idx}")
-        else:
-            # auto select using logistic regression AUC
-            train_loader, val_loader = trainer._dataloaders(dataset, split.train_idx, split.val_idx)  # noqa: SLF001
-            sel = select_social_subgraph(
-                model=trainer.model,
-                train_loader=train_loader,
-                val_loader=val_loader,
-                metric=cfg.subgraph_select_metric,
-                threshold=cfg.subgraph_select_threshold,
-                artifact_path=run_paths.artifacts_dir / "subgraph_selection.json",
-            )
-            social_idx = sel.social_subgraph_idx
-            logger.info(f"Selected social subgraph idx={social_idx}, aucs={sel.aucs}")
+        if args.stage in {"finetune", "all"}:
+            if args.social_idx >= 0:
+                social_idx = int(args.social_idx)
+                logger.info(f"Using fixed social_idx={social_idx}")
+            else:
+                # auto select using logistic regression AUC
+                train_loader, val_loader = trainer._dataloaders(dataset, split.train_idx, split.val_idx)  # noqa: SLF001
+                sel = select_social_subgraph(
+                    model=trainer.model,
+                    train_loader=train_loader,
+                    val_loader=val_loader,
+                    metric=cfg.subgraph_select_metric,
+                    threshold=cfg.subgraph_select_threshold,
+                    artifact_path=run_paths.artifacts_dir / "subgraph_selection.json",
+                )
+                social_idx = sel.social_subgraph_idx
+                # record whether we should flip logits for this social subgraph
+                trainer.model.flip_social_logit = sel.flip
+                logger.info(
+                    f"Selected social subgraph idx={social_idx}, aucs={sel.aucs}, flip={sel.flip}"
+                )
 
-        trainer.finetune(dataset, split.train_idx, split.val_idx, social_subgraph_idx=social_idx)
+            trainer.finetune(dataset, split.train_idx, split.val_idx, social_subgraph_idx=social_idx)
 
 
 if __name__ == "__main__":

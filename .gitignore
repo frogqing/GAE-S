@@ -18,3 +18,9 @@ runs/
 # OS
 .DS_Store
 Thumbs.db
+
+#md
+*.md
+environment.yml
+dCSFA_NMF.py
+GAEs.py

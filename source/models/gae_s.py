@@ -43,6 +43,8 @@ class GAESModel(nn.Module):
         self.classifier = SubgraphClassifier(in_dim=6, n_classes=2)
 
         self.social_subgraph_idx: Optional[int] = None  # set after selection
+        # whether to flip logits for the selected social subgraph during finetune
+        self.flip_social_logit: bool = False
 
     def set_social_subgraph(self, idx: int) -> None:
         if not (0 <= idx < 4):

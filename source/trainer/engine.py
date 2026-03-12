@@ -163,7 +163,10 @@ class Trainer:
             out = self.model(x_node, e_edge, social_subgraph_idx=social_idx, U_eigenvec=U_eigenvec)
             if out.logits is None:
                 raise RuntimeError("Classifier logits not produced; social_idx not set?")
-            class_loss = F.cross_entropy(out.logits, y)
+            logits = out.logits
+            if getattr(self.model, "flip_social_logit", False):
+                logits = -logits
+            class_loss = F.cross_entropy(logits, y)
             recon_loss = compute_recon_loss(self.recon_loss_fn, x_node, e_edge, out.H_hat, out.E_hat)
             target_vec = torch.cat([x_node.flatten(1), e_edge.flatten(1)], dim=1)
             residual_loss = compute_residual_loss(self.model.decoder, out.subgraph_feat, social_idx, target_vec)
@@ -191,7 +194,12 @@ class Trainer:
             y = batch["y"].to(self.device)
 
             out = self.model(x_node, e_edge, social_subgraph_idx=social_idx, U_eigenvec=U_eigenvec)
-            class_loss = F.cross_entropy(out.logits, y)
+            logits = out.logits
+            if logits is None:
+                raise RuntimeError("Classifier logits not produced; social_idx not set?")
+            if getattr(self.model, "flip_social_logit", False):
+                logits = -logits
+            class_loss = F.cross_entropy(logits, y)
             recon_loss = compute_recon_loss(self.recon_loss_fn, x_node, e_edge, out.H_hat, out.E_hat)
             target_vec = torch.cat([x_node.flatten(1), e_edge.flatten(1)], dim=1)
             residual_loss = compute_residual_loss(self.model.decoder, out.subgraph_feat, social_idx, target_vec)
@@ -200,7 +208,7 @@ class Trainer:
             total += float(loss.item()) * x_node.shape[0]
             n += x_node.shape[0]
 
-            p = torch.softmax(out.logits, dim=-1)[:, 1].detach().cpu().numpy()
+            p = torch.softmax(logits, dim=-1)[:, 1].detach().cpu().numpy()
             probs.append(p)
             y_trues.append(y.detach().cpu().numpy())
 
