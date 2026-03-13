@@ -51,7 +51,14 @@ def main() -> None:
     # Use stratified split to maintain class distribution in train/val sets
     split = train_val_split(len(dataset), val_ratio=cfg.val_ratio, seed=cfg.split_seed, y=dataset.y)
 
-    model = GAESModel(use_high_dim=cfg.use_high_dim, gcn_out_dim=cfg.gcn_out_dim, dropout_rate=cfg.dropout_rate, laplacian_norm_type=cfg.laplacian_norm_type)
+    model = GAESModel(
+        use_high_dim=cfg.use_high_dim,
+        gcn_out_dim=cfg.gcn_out_dim,
+        dropout_rate=cfg.dropout_rate,
+        use_simple_node_dim=cfg.use_simple_node_dim,
+        simple_node_dim_mode=cfg.simple_node_dim_mode,
+        laplacian_norm_type=cfg.laplacian_norm_type,
+    )
     trainer = Trainer(model=model, cfg=cfg, logger=logger, run_paths=run_paths)
 
     social_idx = None

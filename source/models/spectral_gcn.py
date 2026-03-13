@@ -118,17 +118,58 @@ class BandSpectralConv(nn.Module):
 
 
 class BandGCN(nn.Module):
-    def __init__(self, use_high_dim: bool, gcn_out_dim: int, dropout_rate: float, n_nodes: int = 4, laplacian_norm_type: str = "symmetric"):
+    def __init__(
+        self,
+        use_high_dim: bool,
+        gcn_out_dim: int,
+        dropout_rate: float,
+        n_nodes: int = 4,
+        laplacian_norm_type: str = "symmetric",
+        use_simple_node_dim: bool = False,
+        simple_node_dim_mode: str = "keep_mlp_same_dim",
+    ):
         super().__init__()
         self.use_high_dim = use_high_dim
-        self.mlp1 = nn.Linear(1, 4)
-        self.mlp2 = nn.Linear(4, 8)
-        self.drop1 = nn.Dropout(dropout_rate)
+        self.use_simple_node_dim = use_simple_node_dim
+        self.simple_node_dim_mode = simple_node_dim_mode
 
-        self.spec1 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
-        self.lin_after_spec1 = nn.Linear(8, 16)
-        self.spec2 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
-        self.lin_out = nn.Linear(16, gcn_out_dim) if gcn_out_dim != 16 else nn.Identity()
+        # 根据模式决定 MLP 和线性层的维度
+        if use_simple_node_dim and simple_node_dim_mode == "keep_mlp_same_dim":
+            # 改进1-主方案：保留 MLP，但保持节点特征维度不变（始终为 1）
+            # MLP 层：1 → 1（允许数值变换，但维度不变）
+            self.mlp1 = nn.Linear(1, 1)
+            self.mlp2 = nn.Linear(1, 1)
+            self.drop1 = nn.Dropout(dropout_rate)
+            
+            self.spec1 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_after_spec1 = nn.Linear(1, 1)  # 保持 1 维
+            self.spec2 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_out = nn.Linear(1, 1)  # 保持 1 维
+        elif use_simple_node_dim and simple_node_dim_mode == "remove_mlp_scalar_gcn":
+            # 改进1-选项A：删除 MLP，仅在标量空间做谱卷积
+            # 仅在 use_high_dim=False（标量输出）下才允许
+            if use_high_dim:
+                raise ValueError("simple_node_dim_mode='remove_mlp_scalar_gcn' 仅在 use_high_dim=False 时可用")
+            # MLP 层不会被使用，但为了兼容 forward 逻辑仍创建（不会被调用）
+            self.mlp1 = nn.Linear(1, 1)
+            self.mlp2 = nn.Linear(1, 1)
+            self.drop1 = nn.Dropout(dropout_rate)
+            
+            self.spec1 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_after_spec1 = nn.Linear(1, 1)  # 保持 1 维
+            self.spec2 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_out = nn.Linear(1, 1)  # 保持 1 维
+        else:
+            # 默认行为：与原实现一致（升维模式）
+            self.mlp1 = nn.Linear(1, 4)
+            self.mlp2 = nn.Linear(4, 8)
+            self.drop1 = nn.Dropout(dropout_rate)
+            
+            self.spec1 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_after_spec1 = nn.Linear(8, 16)
+            self.spec2 = BandSpectralConv(n_nodes=n_nodes, laplacian_norm_type=laplacian_norm_type)
+            self.lin_out = nn.Linear(16, gcn_out_dim) if gcn_out_dim != 16 else nn.Identity()
+        
         self.drop2 = nn.Dropout(dropout_rate)
 
     def forward(self, x_node: torch.Tensor, U: Optional[torch.Tensor] = None) -> torch.Tensor:
@@ -136,29 +177,73 @@ class BandGCN(nn.Module):
         x_node: (B,4,1)
         U: (B,4,4) 或 None - 预计算的特征向量矩阵
         returns:
-          - if use_high_dim: (B,4,d)
+          - if use_high_dim and not use_simple_node_dim: (B,4,d)
           - else: (B,4,1)
         """
-        x = F.relu(self.mlp1(x_node))
-        x = F.relu(self.mlp2(x))
-        x = self.drop1(x)
+        # 改进1：根据 simple_node_dim_mode 决定是否使用 MLP 以及最终特征维度
+        if self.use_simple_node_dim and self.simple_node_dim_mode == "remove_mlp_scalar_gcn":
+            # 选项A：删除两层 MLP，仅在标量空间做谱卷积；保持输入输出通道数为 1
+            # 这里我们直接在 1 维通道上做两次谱卷积
+            x = x_node  # (B,4,1)
+            x = F.elu(self.spec1(x, U=U))  # (B,4,1)
+            x = F.elu(self.spec2(x, U=U))  # (B,4,1)
+        elif self.use_simple_node_dim and self.simple_node_dim_mode == "keep_mlp_same_dim":
+            # 改进1-主方案：保留 MLP，但保持节点特征维度不变（始终为 1）
+            # 所有层都是 1 → 1 的映射，允许数值变换但维度不变
+            x = F.relu(self.mlp1(x_node))  # (B,4,1)
+            x = F.relu(self.mlp2(x))  # (B,4,1)
+            x = self.drop1(x)
 
-        x = F.elu(self.lin_after_spec1(self.spec1(x, U=U)))
-        x = F.elu(self.lin_out(self.spec2(x, U=U)))
+            x = F.elu(self.lin_after_spec1(self.spec1(x, U=U)))  # (B,4,1)
+            x = F.elu(self.lin_out(self.spec2(x, U=U)))  # (B,4,1)
+        else:
+            # 默认行为：与原实现一致（升维模式）
+            x = F.relu(self.mlp1(x_node))  # (B,4,4)
+            x = F.relu(self.mlp2(x))  # (B,4,8)
+            x = self.drop1(x)
+
+            x = F.elu(self.lin_after_spec1(self.spec1(x, U=U)))  # (B,4,16)
+            x = F.elu(self.lin_out(self.spec2(x, U=U)))  # (B,4,gcn_out_dim)
+
         x = self.drop2(x)
 
+        # 在 simple_node_dim 模式下，始终返回 1 维（忽略 use_high_dim 设置）
+        if self.use_simple_node_dim:
+            # keep_mlp_same_dim 和 remove_mlp_scalar_gcn 都保持维度为 1
+            return x  # 已经是 (B,4,1)
+        
+        # 默认行为：根据 use_high_dim 决定输出维度
         if self.use_high_dim:
-            return x
+            return x  # (B,4,gcn_out_dim)
         # readout: average over feature dimension to scalar per node
-        return x.mean(dim=-1, keepdim=True)
+        return x.mean(dim=-1, keepdim=True)  # (B,4,1)
 
 
 class MultiBandGCN(nn.Module):
-    def __init__(self, n_bands: int, use_high_dim: bool, gcn_out_dim: int, dropout_rate: float, laplacian_norm_type: str = "symmetric"):
+    def __init__(
+        self,
+        n_bands: int,
+        use_high_dim: bool,
+        gcn_out_dim: int,
+        dropout_rate: float,
+        laplacian_norm_type: str = "symmetric",
+        use_simple_node_dim: bool = False,
+        simple_node_dim_mode: str = "keep_mlp_same_dim",
+    ):
         super().__init__()
         self.n_bands = n_bands
         self.branches = nn.ModuleList(
-            [BandGCN(use_high_dim=use_high_dim, gcn_out_dim=gcn_out_dim, dropout_rate=dropout_rate, laplacian_norm_type=laplacian_norm_type) for _ in range(n_bands)]
+            [
+                BandGCN(
+                    use_high_dim=use_high_dim,
+                    gcn_out_dim=gcn_out_dim,
+                    dropout_rate=dropout_rate,
+                    laplacian_norm_type=laplacian_norm_type,
+                    use_simple_node_dim=use_simple_node_dim,
+                    simple_node_dim_mode=simple_node_dim_mode,
+                )
+                for _ in range(n_bands)
+            ]
         )
 
     def forward(self, x_node: torch.Tensor, U_eigenvec: Optional[torch.Tensor] = None) -> torch.Tensor:

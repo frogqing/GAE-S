@@ -27,17 +27,32 @@ class GAESModel(nn.Module):
         use_high_dim: bool = True,
         gcn_out_dim: int = 16,
         dropout_rate: float = 0.5,
+        use_simple_node_dim: bool = False,
+        simple_node_dim_mode: str = "keep_mlp_same_dim",
         n_bands: int = 5,
         enforce_nonneg: str = "softplus",
         laplacian_norm_type: str = "symmetric",
     ):
         super().__init__()
         self.use_high_dim = use_high_dim
+        self.use_simple_node_dim = use_simple_node_dim
         self.gcn_out_dim = gcn_out_dim
         self.n_bands = n_bands
-        d_node = gcn_out_dim if use_high_dim else 1
+        # 在 simple_node_dim 模式下，无论 use_high_dim 是什么，GCN 输出都是 1 维
+        if use_simple_node_dim:
+            d_node = 1
+        else:
+            d_node = gcn_out_dim if use_high_dim else 1
 
-        self.gcn = MultiBandGCN(n_bands=n_bands, use_high_dim=use_high_dim, gcn_out_dim=gcn_out_dim, dropout_rate=dropout_rate, laplacian_norm_type=laplacian_norm_type)
+        self.gcn = MultiBandGCN(
+            n_bands=n_bands,
+            use_high_dim=use_high_dim,
+            gcn_out_dim=gcn_out_dim,
+            dropout_rate=dropout_rate,
+            laplacian_norm_type=laplacian_norm_type,
+            use_simple_node_dim=use_simple_node_dim,
+            simple_node_dim_mode=simple_node_dim_mode,
+        )
         self.encoder = NonNegEncoder(d_node=d_node, n_bands=n_bands, enforce_nonneg=enforce_nonneg)
         self.decoder = NonNegDecoder(n_bands=n_bands, enforce_nonneg=enforce_nonneg)
         self.classifier = SubgraphClassifier(in_dim=6, n_classes=2)

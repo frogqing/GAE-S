@@ -12,6 +12,10 @@ class TrainConfig:
     # model
     use_high_dim: bool = True
     gcn_out_dim: int = 16
+    # 改进1：节点特征维度/MLP 策略（默认关闭以保持兼容）
+    use_simple_node_dim: bool = False  # 是否启用“同维节点特征策略”
+    # 可选: "keep_mlp_same_dim"（保留 MLP, 最终维度与输入一致）|"remove_mlp_scalar_gcn"（删除 MLP, 仅标量谱卷积）
+    simple_node_dim_mode: str = "keep_mlp_same_dim"
     dropout_rate: float = 0.5
     laplacian_norm_type: str = "symmetric"  # "symmetric" | "rw" | "none"
 
